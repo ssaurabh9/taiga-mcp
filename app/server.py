@@ -13,6 +13,7 @@ from app.config import settings
 from app.core.auth import auth_manager
 from app.core.client import TaigaClient
 from app.core.exceptions import TaigaMCPError
+from app.models.comment import Comment
 from app.models.issue import UpdateIssueRequest
 from app.models.task import CreateTaskRequest, UpdateTaskRequest
 from app.models.userstory import CreateUserStoryRequest, UpdateUserStoryRequest
@@ -535,7 +536,92 @@ async def list_tools() -> list[Tool]:
                 "required": ["issueId", "projectIdentifier", "comment"],
             },
         ),
+        Tool(
+            name="listUserStoryComments",
+            description="List comments on a user story",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "userStoryIdentifier": {
+                        "type": "string",
+                        "description": "User story ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "includeDeleted": {
+                        "type": "boolean",
+                        "description": "Include deleted comments (default: false)",
+                    },
+                },
+                "required": ["userStoryIdentifier"],
+            },
+        ),
+        Tool(
+            name="listTaskComments",
+            description="List comments on a task",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "taskId": {
+                        "type": "string",
+                        "description": "Task ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "includeDeleted": {
+                        "type": "boolean",
+                        "description": "Include deleted comments (default: false)",
+                    },
+                },
+                "required": ["taskId", "projectIdentifier"],
+            },
+        ),
+        Tool(
+            name="listIssueComments",
+            description="List comments on an issue",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "issueId": {
+                        "type": "string",
+                        "description": "Issue ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "includeDeleted": {
+                        "type": "boolean",
+                        "description": "Include deleted comments (default: false)",
+                    },
+                },
+                "required": ["issueId", "projectIdentifier"],
+            },
+        ),
     ]
+
+
+def format_comments(comments: list[Comment]) -> str:
+    """Format a list of comments for text output."""
+    if not comments:
+        return "No comments."
+
+    lines = [f"Comments ({len(comments)}):", ""]
+    for c in comments:
+        header = f"- [{c.created_at or 'unknown date'}] {c.author_name}"
+        if c.is_deleted:
+            header += " (deleted)"
+        if c.edit_comment_date:
+            header += f" (edited {c.edit_comment_date})"
+        lines.append(header)
+        for line in c.comment.splitlines() or [""]:
+            lines.append(f"    {line}")
+        lines.append("")
+    return "\n".join(lines).rstrip()
 
 
 async def resolve_project_id(
@@ -1396,6 +1482,53 @@ Modified: {milestone.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
                         text=f"Comment added to issue #{issue.ref}: {issue.subject}",
                     )
                 ]
+
+            elif name == "listUserStoryComments":
+                user_story_id = await resolve_user_story_id(
+                    userstory_service,
+                    project_service,
+                    arguments["userStoryIdentifier"],
+                    arguments.get("projectIdentifier"),
+                )
+                include_deleted = bool(arguments.get("includeDeleted", False))
+                comments = await userstory_service.list_comments(
+                    user_story_id, include_deleted=include_deleted
+                )
+                return [TextContent(type="text", text=format_comments(comments))]
+
+            elif name == "listTaskComments":
+                project_id, _ = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                task_identifier = str(arguments["taskId"]).strip()
+                if task_identifier.startswith("#"):
+                    current_task = await task_service.get_task_by_ref(
+                        int(task_identifier[1:]), project_id
+                    )
+                else:
+                    current_task = await task_service.get_task(int(task_identifier))
+                include_deleted = bool(arguments.get("includeDeleted", False))
+                comments = await task_service.list_comments(
+                    current_task.id, include_deleted=include_deleted
+                )
+                return [TextContent(type="text", text=format_comments(comments))]
+
+            elif name == "listIssueComments":
+                project_id, _ = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                issue_identifier = str(arguments["issueId"]).strip()
+                if issue_identifier.startswith("#"):
+                    current_issue = await issue_service.get_issue_by_ref(
+                        int(issue_identifier[1:]), project_id
+                    )
+                else:
+                    current_issue = await issue_service.get_issue(int(issue_identifier))
+                include_deleted = bool(arguments.get("includeDeleted", False))
+                comments = await issue_service.list_comments(
+                    current_issue.id, include_deleted=include_deleted
+                )
+                return [TextContent(type="text", text=format_comments(comments))]
 
             else:
                 raise ValueError(f"Unknown tool: {name}")

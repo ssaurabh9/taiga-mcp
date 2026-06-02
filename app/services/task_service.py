@@ -3,6 +3,7 @@
 from typing import Optional
 
 from app.core.client import TaigaClient
+from app.models.comment import Comment
 from app.models.status import TaskStatus
 from app.models.task import CreateTaskRequest, Task, UpdateTaskRequest
 
@@ -123,3 +124,17 @@ class TaskService:
         """
         data = await self.client.get("/task-statuses", params={"project": project_id})
         return [TaskStatus(**status) for status in data]
+
+    async def list_comments(
+        self, task_id: int, include_deleted: bool = False
+    ) -> list[Comment]:
+        """List comments on a task (from its history)."""
+        data = await self.client.get(f"/history/task/{task_id}")
+        comments = [
+            Comment(**entry)
+            for entry in data
+            if entry.get("comment")
+        ]
+        if not include_deleted:
+            comments = [c for c in comments if not c.is_deleted]
+        return comments

@@ -3,6 +3,7 @@
 from typing import Optional
 
 from app.core.client import TaigaClient
+from app.models.comment import Comment
 from app.models.status import UserStoryStatus
 from app.models.userstory import (
     CreateUserStoryRequest,
@@ -162,3 +163,17 @@ class UserStoryService:
         """
         data = await self.client.get("/userstory-statuses", params={"project": project_id})
         return [UserStoryStatus(**status) for status in data]
+
+    async def list_comments(
+        self, user_story_id: int, include_deleted: bool = False
+    ) -> list[Comment]:
+        """List comments on a user story (from its history)."""
+        data = await self.client.get(f"/history/userstory/{user_story_id}")
+        comments = [
+            Comment(**entry)
+            for entry in data
+            if entry.get("comment")
+        ]
+        if not include_deleted:
+            comments = [c for c in comments if not c.is_deleted]
+        return comments

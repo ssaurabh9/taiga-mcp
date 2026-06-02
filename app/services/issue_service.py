@@ -3,6 +3,7 @@
 from typing import Optional
 
 from app.core.client import TaigaClient
+from app.models.comment import Comment
 from app.models.issue import Issue, UpdateIssueRequest
 from app.models.status import IssueStatus
 
@@ -71,3 +72,17 @@ class IssueService:
         """Get available statuses for issues in a project."""
         data = await self.client.get("/issue-statuses", params={"project": project_id})
         return [IssueStatus(**status) for status in data]
+
+    async def list_comments(
+        self, issue_id: int, include_deleted: bool = False
+    ) -> list[Comment]:
+        """List comments on an issue (from its history)."""
+        data = await self.client.get(f"/history/issue/{issue_id}")
+        comments = [
+            Comment(**entry)
+            for entry in data
+            if entry.get("comment")
+        ]
+        if not include_deleted:
+            comments = [c for c in comments if not c.is_deleted]
+        return comments
