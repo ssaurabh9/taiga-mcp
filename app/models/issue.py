@@ -63,6 +63,17 @@ class Issue(BaseModel):
         populate_by_name = True
 
 
+class CreateIssueRequest(BaseModel):
+    """Request model for creating an issue."""
+
+    project: int
+    subject: str
+    description: Optional[str] = None
+    status: Optional[int] = None
+    assigned_to: Optional[int] = None
+    tags: Optional[list[str]] = None
+
+
 class UpdateIssueRequest(BaseModel):
     """Request model for updating an issue."""
 

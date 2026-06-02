@@ -14,7 +14,7 @@ from app.core.auth import auth_manager
 from app.core.client import TaigaClient
 from app.core.exceptions import TaigaMCPError
 from app.models.comment import Comment
-from app.models.issue import UpdateIssueRequest
+from app.models.issue import CreateIssueRequest, UpdateIssueRequest
 from app.models.task import CreateTaskRequest, UpdateTaskRequest
 from app.models.userstory import CreateUserStoryRequest, UpdateUserStoryRequest
 from app.services.issue_service import IssueService
@@ -72,6 +72,10 @@ This MCP server allows you to interact with Taiga project management platform us
 11. updateTask - Update an existing task
 12. listMilestones - List sprints (milestones) in a project
 13. getMilestone - Get detailed sprint (milestone) information
+14. listIssues - List issues in a project
+15. createIssue - Create a new issue in a project
+16. getIssue - Get detailed information about a specific issue
+17. updateIssue - Update an existing issue
 
 **Configuration:**
 
@@ -432,6 +436,98 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="createIssue",
+            description="Create a new issue in a project",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug",
+                    },
+                    "subject": {
+                        "type": "string",
+                        "description": "Issue title/subject",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Issue description (optional)",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Status name (e.g., 'New', 'In progress') (optional)",
+                    },
+                    "assignedTo": {
+                        "type": "string",
+                        "description": "Username or full name to assign the issue to (optional)",
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Array of tags (optional)",
+                    },
+                },
+                "required": ["projectIdentifier", "subject"],
+            },
+        ),
+        Tool(
+            name="getIssue",
+            description="Get detailed information about a specific issue",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "issueId": {
+                        "type": "string",
+                        "description": "Issue ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                },
+                "required": ["issueId"],
+            },
+        ),
+        Tool(
+            name="updateIssue",
+            description="Update an existing issue",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "issueId": {
+                        "type": "string",
+                        "description": "Issue ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "subject": {
+                        "type": "string",
+                        "description": "Updated issue title/subject (optional)",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Updated issue description (optional)",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Status name (e.g., 'New', 'In progress', 'Closed') (optional)",
+                    },
+                    "assignedTo": {
+                        "type": "string",
+                        "description": "Username or full name to assign the issue to (optional)",
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Array of tags (optional)",
+                    },
+                },
+                "required": ["issueId"],
+            },
+        ),
+        Tool(
             name="listMyUserStories",
             description="List non-closed user stories assigned to or watched by the current user, optionally filtered by project",
             inputSchema={
@@ -515,28 +611,6 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
-            name="commentIssue",
-            description="Add a comment to an issue",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "issueId": {
-                        "type": "string",
-                        "description": "Issue ID or reference number (e.g., '123' or '#45')",
-                    },
-                    "projectIdentifier": {
-                        "type": "string",
-                        "description": "Project ID or slug (required if using reference number)",
-                    },
-                    "comment": {
-                        "type": "string",
-                        "description": "Comment text to add",
-                    },
-                },
-                "required": ["issueId", "projectIdentifier", "comment"],
-            },
-        ),
-        Tool(
             name="listUserStoryComments",
             description="List comments on a user story",
             inputSchema={
@@ -602,6 +676,28 @@ async def list_tools() -> list[Tool]:
                 "required": ["issueId", "projectIdentifier"],
             },
         ),
+        Tool(
+            name="commentIssue",
+            description="Add a comment to an issue",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "issueId": {
+                        "type": "string",
+                        "description": "Issue ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "comment": {
+                        "type": "string",
+                        "description": "Comment text to add",
+                    },
+                },
+                "required": ["issueId", "projectIdentifier", "comment"],
+            },
+        ),
     ]
 
 
@@ -660,6 +756,28 @@ async def resolve_user_story_id(
         raise ValueError(f"User story with reference {user_story_identifier} not found")
 
     return int(user_story_identifier)
+
+
+async def resolve_issue_id(
+    issue_service: IssueService,
+    project_service: ProjectService,
+    issue_identifier: str,
+    project_identifier: Optional[str] = None,
+) -> int:
+    """Resolve issue identifier to ID."""
+    issue_identifier = str(issue_identifier).strip()
+    if issue_identifier.startswith("#"):
+        if not project_identifier:
+            raise ValueError(
+                "Project identifier is required when using issue reference number"
+            )
+        project_id, _ = await resolve_project_id(project_service, project_identifier)
+        issue = await issue_service.get_issue_by_ref(
+            int(issue_identifier[1:]), project_id
+        )
+        return issue.id
+
+    return int(issue_identifier)
 
 
 @app.call_tool()
@@ -1252,6 +1370,180 @@ Modified: {milestone.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
                     TextContent(
                         type="text",
                         text=f"Issues in {project_name}:\n\n{issue_list}",
+                    )
+                ]
+
+            elif name == "createIssue":
+                project_id, project_name = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+
+                status_id = None
+                if "status" in arguments and arguments["status"]:
+                    statuses = await issue_service.get_issue_statuses(project_id)
+                    for status in statuses:
+                        if status.name.lower() == arguments["status"].lower():
+                            status_id = status.id
+                            break
+
+                assigned_to_id = None
+                if "assignedTo" in arguments and arguments["assignedTo"]:
+                    members = await project_service.list_project_members(project_id)
+                    member_found = False
+                    for member in members:
+                        username = member.username or (member.user_extra_info.get("username") if member.user_extra_info else None)
+                        full_name = member.full_name or (member.user_extra_info.get("full_name") if member.user_extra_info else None)
+                        if username and username.lower() == arguments["assignedTo"].lower():
+                            assigned_to_id = member.user
+                            member_found = True
+                            break
+                        if full_name and full_name.lower() == arguments["assignedTo"].lower():
+                            assigned_to_id = member.user
+                            member_found = True
+                            break
+                    if not member_found:
+                        usernames = ", ".join([
+                            m.username or (m.user_extra_info.get("username") if m.user_extra_info else "unknown")
+                            for m in members
+                        ])
+                        return [
+                            TextContent(
+                                type="text",
+                                text=f"Error: User '{arguments['assignedTo']}' not found in project. Available members: {usernames}",
+                            )
+                        ]
+
+                request = CreateIssueRequest(
+                    project=project_id,
+                    subject=arguments["subject"],
+                    description=arguments.get("description"),
+                    status=status_id,
+                    assigned_to=assigned_to_id,
+                    tags=arguments.get("tags"),
+                )
+                issue = await issue_service.create_issue(request)
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Issue created successfully!
+
+Subject: {issue.subject}
+Reference: #{issue.ref}
+Status: {issue.status_extra_info.name if issue.status_extra_info else 'Default status'}
+Assigned to: {issue.assigned_to_extra_info.full_name if issue.assigned_to_extra_info else 'Unassigned'}
+Project: {project_name}
+""",
+                    )
+                ]
+
+            elif name == "getIssue":
+                issue_id = await resolve_issue_id(
+                    issue_service,
+                    project_service,
+                    arguments["issueId"],
+                    arguments.get("projectIdentifier"),
+                )
+                issue = await issue_service.get_issue(issue_id)
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Issue Details:
+
+Subject: {issue.subject}
+Reference: #{issue.ref}
+Description: {issue.description or 'No description'}
+Status: {issue.status_extra_info.name if issue.status_extra_info else 'Unknown'}
+Assigned to: {issue.assigned_to_extra_info.full_name if issue.assigned_to_extra_info else 'Unassigned'}
+Blocked: {'Yes' if issue.is_blocked else 'No'}
+Tags: {', '.join(issue.tags) if issue.tags else 'None'}
+Created: {issue.created_date.strftime('%Y-%m-%d %H:%M:%S')}
+Modified: {issue.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
+Project: {issue.project_extra_info.name if issue.project_extra_info else 'N/A'}
+""",
+                    )
+                ]
+
+            elif name == "updateIssue":
+                issue_id = await resolve_issue_id(
+                    issue_service,
+                    project_service,
+                    arguments["issueId"],
+                    arguments.get("projectIdentifier"),
+                )
+
+                current_issue = await issue_service.get_issue(issue_id)
+                project_id = current_issue.project
+
+                update_data = {"version": current_issue.version}
+
+                if "subject" in arguments:
+                    update_data["subject"] = arguments["subject"]
+                if "description" in arguments:
+                    update_data["description"] = arguments["description"]
+                if "tags" in arguments:
+                    update_data["tags"] = arguments["tags"]
+
+                if "status" in arguments and arguments["status"]:
+                    statuses = await issue_service.get_issue_statuses(project_id)
+                    status_found = False
+                    for status in statuses:
+                        if status.name.lower() == arguments["status"].lower():
+                            update_data["status"] = status.id
+                            status_found = True
+                            break
+                    if not status_found:
+                        status_names = ", ".join([s.name for s in statuses])
+                        return [
+                            TextContent(
+                                type="text",
+                                text=f"Error: Status '{arguments['status']}' not found. Available statuses: {status_names}",
+                            )
+                        ]
+
+                if "assignedTo" in arguments and arguments["assignedTo"]:
+                    members = await project_service.list_project_members(project_id)
+                    member_found = False
+                    for member in members:
+                        username = member.username or (member.user_extra_info.get("username") if member.user_extra_info else None)
+                        full_name = member.full_name or (member.user_extra_info.get("full_name") if member.user_extra_info else None)
+                        if username and username.lower() == arguments["assignedTo"].lower():
+                            update_data["assigned_to"] = member.user
+                            member_found = True
+                            break
+                        if full_name and full_name.lower() == arguments["assignedTo"].lower():
+                            update_data["assigned_to"] = member.user
+                            member_found = True
+                            break
+                    if not member_found:
+                        usernames = ", ".join([
+                            m.username or (m.user_extra_info.get("username") if m.user_extra_info else "unknown")
+                            for m in members
+                        ])
+                        return [
+                            TextContent(
+                                type="text",
+                                text=f"Error: User '{arguments['assignedTo']}' not found in project. Available members: {usernames}",
+                            )
+                        ]
+
+                logger.debug(f"Update data being sent: {update_data}")
+                request = UpdateIssueRequest(**update_data)
+                issue = await issue_service.update_issue(issue_id, request)
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Issue updated successfully!
+
+Subject: {issue.subject}
+Reference: #{issue.ref}
+Status: {issue.status_extra_info.name if issue.status_extra_info else 'Unknown'}
+Assigned to: {issue.assigned_to_extra_info.full_name if issue.assigned_to_extra_info else 'Unassigned'}
+Tags: {', '.join(issue.tags) if issue.tags else 'None'}
+Project: {issue.project_extra_info.name if issue.project_extra_info else 'N/A'}
+""",
                     )
                 ]
 

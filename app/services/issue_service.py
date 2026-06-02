@@ -4,7 +4,7 @@ from typing import Optional
 
 from app.core.client import TaigaClient
 from app.models.comment import Comment
-from app.models.issue import Issue, UpdateIssueRequest
+from app.models.issue import CreateIssueRequest, Issue, UpdateIssueRequest
 from app.models.status import IssueStatus
 
 
@@ -55,6 +55,14 @@ class IssueService:
         """Get issue by reference number and project ID."""
         data = await self.client.get(
             "/issues/by_ref", params={"ref": ref, "project": project_id}
+        )
+        return Issue(**data)
+
+    async def create_issue(self, request: CreateIssueRequest) -> Issue:
+        """Create a new issue."""
+        data = await self.client.post(
+            "/issues",
+            request.model_dump(exclude_none=True),
         )
         return Issue(**data)
 
