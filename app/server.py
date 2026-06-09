@@ -746,14 +746,10 @@ async def resolve_user_story_id(
             )
 
         project_id, _ = await resolve_project_id(project_service, project_identifier)
-        ref_number = user_story_identifier[1:]
-
-        stories = await userstory_service.list_user_stories(project_id)
-        for story in stories:
-            if str(story.ref) == ref_number:
-                return story.id
-
-        raise ValueError(f"User story with reference {user_story_identifier} not found")
+        story = await userstory_service.get_user_story_by_ref(
+            int(user_story_identifier[1:]), project_id
+        )
+        return story.id
 
     return int(user_story_identifier)
 

@@ -116,6 +116,13 @@ class UserStoryService:
         data = await self.client.get(f"/userstories/{user_story_id}")
         return UserStory(**data)
 
+    async def get_user_story_by_ref(self, ref: int, project_id: int) -> UserStory:
+        """Get user story by reference number and project ID."""
+        data = await self.client.get(
+            "/userstories/by_ref", params={"ref": ref, "project": project_id}
+        )
+        return UserStory(**data)
+
     async def create_user_story(self, request: CreateUserStoryRequest) -> UserStory:
         """
         Create a new user story.
