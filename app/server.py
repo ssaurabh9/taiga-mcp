@@ -14,9 +14,11 @@ from app.core.auth import auth_manager
 from app.core.client import TaigaClient
 from app.core.exceptions import TaigaMCPError
 from app.models.comment import Comment
+from app.models.epic import CreateEpicRequest, UpdateEpicRequest
 from app.models.issue import CreateIssueRequest, UpdateIssueRequest
 from app.models.task import CreateTaskRequest, UpdateTaskRequest
 from app.models.userstory import CreateUserStoryRequest, UpdateUserStoryRequest
+from app.services.epic_service import EpicService
 from app.services.issue_service import IssueService
 from app.services.milestone_service import MilestoneService
 from app.services.project_service import ProjectService
@@ -76,6 +78,11 @@ This MCP server allows you to interact with Taiga project management platform us
 15. createIssue - Create a new issue in a project
 16. getIssue - Get detailed information about a specific issue
 17. updateIssue - Update an existing issue
+18. listEpics - List epics in a project
+19. createEpic - Create a new epic in a project
+20. getEpic - Get detailed information about a specific epic
+21. updateEpic - Update an existing epic
+22. deleteEpic - Delete an epic
 
 **Configuration:**
 
@@ -698,6 +705,194 @@ async def list_tools() -> list[Tool]:
                 "required": ["issueId", "projectIdentifier", "comment"],
             },
         ),
+        Tool(
+            name="listEpics",
+            description="List epics in a project with optional filters",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug",
+                    },
+                    "assignedTo": {
+                        "type": "number",
+                        "description": "Filter by assigned user ID (optional)",
+                    },
+                    "watchers": {
+                        "type": "number",
+                        "description": "Filter by watcher user ID (optional)",
+                    },
+                    "isClosed": {
+                        "type": "boolean",
+                        "description": "Filter by closed status (optional, omit to list all)",
+                    },
+                },
+                "required": ["projectIdentifier"],
+            },
+        ),
+        Tool(
+            name="createEpic",
+            description="Create a new epic in a project",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug",
+                    },
+                    "subject": {
+                        "type": "string",
+                        "description": "Epic title/subject",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Epic description (optional)",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Status name (e.g., 'New', 'In progress') (optional)",
+                    },
+                    "assignedTo": {
+                        "type": "string",
+                        "description": "Username or full name to assign the epic to (optional)",
+                    },
+                    "color": {
+                        "type": "string",
+                        "description": "Epic color as a hex code (e.g., '#cc66cc') (optional)",
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Array of tags (optional)",
+                    },
+                },
+                "required": ["projectIdentifier", "subject"],
+            },
+        ),
+        Tool(
+            name="getEpic",
+            description="Get detailed information about a specific epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                },
+                "required": ["epicId"],
+            },
+        ),
+        Tool(
+            name="updateEpic",
+            description="Update an existing epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "subject": {
+                        "type": "string",
+                        "description": "Updated epic title/subject (optional)",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Updated epic description (optional)",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Status name (e.g., 'New', 'In progress', 'Done') (optional)",
+                    },
+                    "assignedTo": {
+                        "type": "string",
+                        "description": "Username or full name to assign the epic to (optional)",
+                    },
+                    "color": {
+                        "type": "string",
+                        "description": "Epic color as a hex code (e.g., '#cc66cc') (optional)",
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Array of tags (optional)",
+                    },
+                },
+                "required": ["epicId"],
+            },
+        ),
+        Tool(
+            name="deleteEpic",
+            description="Delete an epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                },
+                "required": ["epicId"],
+            },
+        ),
+        Tool(
+            name="listEpicComments",
+            description="List comments on an epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "includeDeleted": {
+                        "type": "boolean",
+                        "description": "Include deleted comments (default: false)",
+                    },
+                },
+                "required": ["epicId", "projectIdentifier"],
+            },
+        ),
+        Tool(
+            name="commentEpic",
+            description="Add a comment to an epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                    "comment": {
+                        "type": "string",
+                        "description": "Comment text to add",
+                    },
+                },
+                "required": ["epicId", "projectIdentifier", "comment"],
+            },
+        ),
     ]
 
 
@@ -776,6 +971,28 @@ async def resolve_issue_id(
     return int(issue_identifier)
 
 
+async def resolve_epic_id(
+    epic_service: EpicService,
+    project_service: ProjectService,
+    epic_identifier: str,
+    project_identifier: Optional[str] = None,
+) -> int:
+    """Resolve epic identifier to ID."""
+    epic_identifier = str(epic_identifier).strip()
+    if epic_identifier.startswith("#"):
+        if not project_identifier:
+            raise ValueError(
+                "Project identifier is required when using epic reference number"
+            )
+        project_id, _ = await resolve_project_id(project_service, project_identifier)
+        epic = await epic_service.get_epic_by_ref(
+            int(epic_identifier[1:]), project_id
+        )
+        return epic.id
+
+    return int(epic_identifier)
+
+
 @app.call_tool()
 async def call_tool(name: str, arguments: Any) -> list[TextContent]:
     """Handle tool calls."""
@@ -788,6 +1005,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent]:
             milestone_service = MilestoneService(client)
             user_service = UserService(client)
             issue_service = IssueService(client)
+            epic_service = EpicService(client)
 
             if name == "authenticate":
                 username = arguments.get("username")
@@ -1815,6 +2033,279 @@ Project: {issue.project_extra_info.name if issue.project_extra_info else 'N/A'}
                 include_deleted = bool(arguments.get("includeDeleted", False))
                 comments = await issue_service.list_comments(
                     current_issue.id, include_deleted=include_deleted
+                )
+                return [TextContent(type="text", text=format_comments(comments))]
+
+            elif name == "listEpics":
+                project_id, project_name = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                assigned_to = arguments.get("assignedTo")
+                watchers_filter = arguments.get("watchers")
+                is_closed = arguments.get("isClosed")
+
+                epics = await epic_service.list_epics(
+                    project_id,
+                    assigned_to=assigned_to,
+                    watchers=watchers_filter,
+                    status__is_closed=is_closed,
+                )
+
+                if not epics:
+                    return [
+                        TextContent(
+                            type="text",
+                            text="No epics found matching the filters.",
+                        )
+                    ]
+
+                epic_list = "\n".join(
+                    [
+                        f"- #{e.ref}: {e.subject} (Status: {e.status_extra_info.name if e.status_extra_info else 'Unknown'}, "
+                        f"Assigned: {e.assigned_to_extra_info.full_name if e.assigned_to_extra_info else 'Unassigned'})"
+                        + (f" [BLOCKED: {e.blocked_note or 'Yes'}]" if e.is_blocked else "")
+                        for e in epics
+                    ]
+                )
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"Epics in {project_name}:\n\n{epic_list}",
+                    )
+                ]
+
+            elif name == "createEpic":
+                project_id, project_name = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+
+                status_id = None
+                if "status" in arguments and arguments["status"]:
+                    statuses = await epic_service.get_epic_statuses(project_id)
+                    for status in statuses:
+                        if status.name.lower() == arguments["status"].lower():
+                            status_id = status.id
+                            break
+
+                assigned_to_id = None
+                if "assignedTo" in arguments and arguments["assignedTo"]:
+                    members = await project_service.list_project_members(project_id)
+                    member_found = False
+                    for member in members:
+                        username = member.username or (member.user_extra_info.get("username") if member.user_extra_info else None)
+                        full_name = member.full_name or (member.user_extra_info.get("full_name") if member.user_extra_info else None)
+                        if username and username.lower() == arguments["assignedTo"].lower():
+                            assigned_to_id = member.user
+                            member_found = True
+                            break
+                        if full_name and full_name.lower() == arguments["assignedTo"].lower():
+                            assigned_to_id = member.user
+                            member_found = True
+                            break
+                    if not member_found:
+                        usernames = ", ".join([
+                            m.username or (m.user_extra_info.get("username") if m.user_extra_info else "unknown")
+                            for m in members
+                        ])
+                        return [
+                            TextContent(
+                                type="text",
+                                text=f"Error: User '{arguments['assignedTo']}' not found in project. Available members: {usernames}",
+                            )
+                        ]
+
+                request = CreateEpicRequest(
+                    project=project_id,
+                    subject=arguments["subject"],
+                    description=arguments.get("description"),
+                    status=status_id,
+                    assigned_to=assigned_to_id,
+                    color=arguments.get("color"),
+                    tags=arguments.get("tags"),
+                )
+                epic = await epic_service.create_epic(request)
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Epic created successfully!
+
+Subject: {epic.subject}
+Reference: #{epic.ref}
+Status: {epic.status_extra_info.name if epic.status_extra_info else 'Default status'}
+Assigned to: {epic.assigned_to_extra_info.full_name if epic.assigned_to_extra_info else 'Unassigned'}
+Project: {project_name}
+""",
+                    )
+                ]
+
+            elif name == "getEpic":
+                epic_id = await resolve_epic_id(
+                    epic_service,
+                    project_service,
+                    arguments["epicId"],
+                    arguments.get("projectIdentifier"),
+                )
+                epic = await epic_service.get_epic(epic_id)
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Epic Details:
+
+Subject: {epic.subject}
+Reference: #{epic.ref}
+Description: {epic.description or 'No description'}
+Status: {epic.status_extra_info.name if epic.status_extra_info else 'Unknown'}
+Assigned to: {epic.assigned_to_extra_info.full_name if epic.assigned_to_extra_info else 'Unassigned'}
+Blocked: {('Yes - ' + epic.blocked_note) if epic.is_blocked and epic.blocked_note else ('Yes' if epic.is_blocked else 'No')}
+Color: {epic.color or 'None'}
+Tags: {', '.join(epic.tags) if epic.tags else 'None'}
+Created: {epic.created_date.strftime('%Y-%m-%d %H:%M:%S')}
+Modified: {epic.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
+Project: {epic.project_extra_info.name if epic.project_extra_info else 'N/A'}
+""",
+                    )
+                ]
+
+            elif name == "updateEpic":
+                epic_id = await resolve_epic_id(
+                    epic_service,
+                    project_service,
+                    arguments["epicId"],
+                    arguments.get("projectIdentifier"),
+                )
+
+                current_epic = await epic_service.get_epic(epic_id)
+                project_id = current_epic.project
+
+                update_data = {"version": current_epic.version}
+
+                if "subject" in arguments:
+                    update_data["subject"] = arguments["subject"]
+                if "description" in arguments:
+                    update_data["description"] = arguments["description"]
+                if "color" in arguments:
+                    update_data["color"] = arguments["color"]
+                if "tags" in arguments:
+                    update_data["tags"] = arguments["tags"]
+
+                if "status" in arguments and arguments["status"]:
+                    statuses = await epic_service.get_epic_statuses(project_id)
+                    status_found = False
+                    for status in statuses:
+                        if status.name.lower() == arguments["status"].lower():
+                            update_data["status"] = status.id
+                            status_found = True
+                            break
+                    if not status_found:
+                        status_names = ", ".join([s.name for s in statuses])
+                        return [
+                            TextContent(
+                                type="text",
+                                text=f"Error: Status '{arguments['status']}' not found. Available statuses: {status_names}",
+                            )
+                        ]
+
+                if "assignedTo" in arguments and arguments["assignedTo"]:
+                    members = await project_service.list_project_members(project_id)
+                    member_found = False
+                    for member in members:
+                        username = member.username or (member.user_extra_info.get("username") if member.user_extra_info else None)
+                        full_name = member.full_name or (member.user_extra_info.get("full_name") if member.user_extra_info else None)
+                        if username and username.lower() == arguments["assignedTo"].lower():
+                            update_data["assigned_to"] = member.user
+                            member_found = True
+                            break
+                        if full_name and full_name.lower() == arguments["assignedTo"].lower():
+                            update_data["assigned_to"] = member.user
+                            member_found = True
+                            break
+                    if not member_found:
+                        usernames = ", ".join([
+                            m.username or (m.user_extra_info.get("username") if m.user_extra_info else "unknown")
+                            for m in members
+                        ])
+                        return [
+                            TextContent(
+                                type="text",
+                                text=f"Error: User '{arguments['assignedTo']}' not found in project. Available members: {usernames}",
+                            )
+                        ]
+
+                logger.debug(f"Update data being sent: {update_data}")
+                request = UpdateEpicRequest(**update_data)
+                epic = await epic_service.update_epic(epic_id, request)
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Epic updated successfully!
+
+Subject: {epic.subject}
+Reference: #{epic.ref}
+Status: {epic.status_extra_info.name if epic.status_extra_info else 'Unknown'}
+Assigned to: {epic.assigned_to_extra_info.full_name if epic.assigned_to_extra_info else 'Unassigned'}
+Tags: {', '.join(epic.tags) if epic.tags else 'None'}
+Project: {epic.project_extra_info.name if epic.project_extra_info else 'N/A'}
+""",
+                    )
+                ]
+
+            elif name == "deleteEpic":
+                epic_id = await resolve_epic_id(
+                    epic_service,
+                    project_service,
+                    arguments["epicId"],
+                    arguments.get("projectIdentifier"),
+                )
+                epic = await epic_service.get_epic(epic_id)
+                await epic_service.delete_epic(epic_id)
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"Epic #{epic.ref} ({epic.subject}) deleted successfully.",
+                    )
+                ]
+
+            elif name == "commentEpic":
+                project_id, _ = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                epic_identifier = str(arguments["epicId"]).strip()
+                if epic_identifier.startswith("#"):
+                    current_epic = await epic_service.get_epic_by_ref(
+                        int(epic_identifier[1:]), project_id
+                    )
+                else:
+                    current_epic = await epic_service.get_epic(int(epic_identifier))
+
+                request = UpdateEpicRequest(
+                    version=current_epic.version,
+                    comment=arguments["comment"],
+                )
+                epic = await epic_service.update_epic(current_epic.id, request)
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"Comment added to epic #{epic.ref}: {epic.subject}",
+                    )
+                ]
+
+            elif name == "listEpicComments":
+                project_id, _ = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                epic_identifier = str(arguments["epicId"]).strip()
+                if epic_identifier.startswith("#"):
+                    current_epic = await epic_service.get_epic_by_ref(
+                        int(epic_identifier[1:]), project_id
+                    )
+                else:
+                    current_epic = await epic_service.get_epic(int(epic_identifier))
+                include_deleted = bool(arguments.get("includeDeleted", False))
+                comments = await epic_service.list_comments(
+                    current_epic.id, include_deleted=include_deleted
                 )
                 return [TextContent(type="text", text=format_comments(comments))]
 
