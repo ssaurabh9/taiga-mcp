@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.models.epic import EpicReference
 from app.models.project import ProjectExtraInfo
 from app.models.status import StatusExtraInfo
 from app.models.user import UserExtraInfo
@@ -45,6 +46,7 @@ class UserStory(BaseModel):
     total_points: Optional[float] = None
     project_extra_info: Optional[ProjectExtraInfo] = None
     milestone: Optional[int] = None
+    epics: Optional[list[EpicReference]] = None
     watchers: list[int] = Field(default_factory=list)
 
     @field_validator("tags", mode="before")

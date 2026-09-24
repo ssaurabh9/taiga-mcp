@@ -83,6 +83,9 @@ This MCP server allows you to interact with Taiga project management platform us
 20. getEpic - Get detailed information about a specific epic
 21. updateEpic - Update an existing epic
 22. deleteEpic - Delete an epic
+23. assignUserStoryToEpic - Assign a user story to an epic
+24. removeUserStoryFromEpic - Remove a user story from an epic
+25. listEpicUserStories - List the user stories assigned to an epic
 
 **Configuration:**
 
@@ -893,6 +896,68 @@ async def list_tools() -> list[Tool]:
                 "required": ["epicId", "projectIdentifier", "comment"],
             },
         ),
+        Tool(
+            name="assignUserStoryToEpic",
+            description="Assign a user story to an epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "userStoryIdentifier": {
+                        "type": "string",
+                        "description": "User story ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference numbers)",
+                    },
+                },
+                "required": ["epicId", "userStoryIdentifier"],
+            },
+        ),
+        Tool(
+            name="removeUserStoryFromEpic",
+            description="Remove a user story from an epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "userStoryIdentifier": {
+                        "type": "string",
+                        "description": "User story ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference numbers)",
+                    },
+                },
+                "required": ["epicId", "userStoryIdentifier"],
+            },
+        ),
+        Tool(
+            name="listEpicUserStories",
+            description="List the user stories assigned to an epic",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "epicId": {
+                        "type": "string",
+                        "description": "Epic ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using reference number)",
+                    },
+                },
+                "required": ["epicId"],
+            },
+        ),
     ]
 
 
@@ -1186,6 +1251,7 @@ Assigned to: {story.assigned_to_extra_info.full_name if story.assigned_to_extra_
 Points: {points_display}
 Blocked: {('Yes - ' + story.blocked_note) if story.is_blocked and story.blocked_note else ('Yes' if story.is_blocked else 'No')}
 Tags: {', '.join(story.tags) if story.tags else 'None'}
+Epics: {', '.join([f"#{e.ref} {e.subject}" for e in story.epics]) if story.epics else 'None'}
 Due Date: {story.due_date or 'Not set'}
 Created: {story.created_date.strftime('%Y-%m-%d %H:%M:%S')}
 Modified: {story.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
@@ -2308,6 +2374,85 @@ Project: {epic.project_extra_info.name if epic.project_extra_info else 'N/A'}
                     current_epic.id, include_deleted=include_deleted
                 )
                 return [TextContent(type="text", text=format_comments(comments))]
+
+            elif name in ("assignUserStoryToEpic", "removeUserStoryFromEpic"):
+                epic_id = await resolve_epic_id(
+                    epic_service,
+                    project_service,
+                    arguments["epicId"],
+                    arguments.get("projectIdentifier"),
+                )
+                user_story_id = await resolve_user_story_id(
+                    userstory_service,
+                    project_service,
+                    arguments["userStoryIdentifier"],
+                    arguments.get("projectIdentifier"),
+                )
+                epic = await epic_service.get_epic(epic_id)
+                story = await userstory_service.get_user_story(user_story_id)
+
+                if epic.project != story.project:
+                    return [
+                        TextContent(
+                            type="text",
+                            text=(
+                                f"Error: Epic #{epic.ref} and user story #{story.ref} "
+                                "belong to different projects."
+                            ),
+                        )
+                    ]
+
+                if name == "assignUserStoryToEpic":
+                    await epic_service.add_related_user_story(epic_id, user_story_id)
+                    action = "assigned to"
+                else:
+                    await epic_service.remove_related_user_story(epic_id, user_story_id)
+                    action = "removed from"
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=(
+                            f"User story #{story.ref} ({story.subject}) {action} "
+                            f"epic #{epic.ref} ({epic.subject})."
+                        ),
+                    )
+                ]
+
+            elif name == "listEpicUserStories":
+                epic_id = await resolve_epic_id(
+                    epic_service,
+                    project_service,
+                    arguments["epicId"],
+                    arguments.get("projectIdentifier"),
+                )
+                epic = await epic_service.get_epic(epic_id)
+                related = await epic_service.list_related_user_stories(epic_id)
+                if not related:
+                    return [
+                        TextContent(
+                            type="text",
+                            text=f"No user stories assigned to epic #{epic.ref} ({epic.subject}).",
+                        )
+                    ]
+
+                stories = [
+                    await userstory_service.get_user_story(link.user_story)
+                    for link in related
+                ]
+                story_list = "\n".join(
+                    [
+                        f"- #{s.ref} {s.subject} (ID: {s.id}, Status: "
+                        f"{s.status_extra_info.name if s.status_extra_info else 'Unknown'})"
+                        for s in stories
+                    ]
+                )
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"User stories in epic #{epic.ref} ({epic.subject}):\n\n{story_list}",
+                    )
+                ]
 
             else:
                 raise ValueError(f"Unknown tool: {name}")

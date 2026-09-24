@@ -85,3 +85,20 @@ class UpdateEpicRequest(BaseModel):
     color: Optional[str] = None
     tags: Optional[list[str]] = None
     comment: Optional[str] = None
+
+
+class EpicReference(BaseModel):
+    """Epic information embedded in other responses."""
+
+    id: int
+    ref: Optional[int] = None
+    subject: Optional[str] = None
+    color: Optional[str] = None
+
+
+class EpicRelatedUserStory(BaseModel):
+    """Link between an epic and a user story."""
+
+    epic: int
+    user_story: int
+    order: Optional[int] = None

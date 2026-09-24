@@ -4,7 +4,12 @@ from typing import Optional
 
 from app.core.client import TaigaClient
 from app.models.comment import Comment
-from app.models.epic import CreateEpicRequest, Epic, UpdateEpicRequest
+from app.models.epic import (
+    CreateEpicRequest,
+    Epic,
+    EpicRelatedUserStory,
+    UpdateEpicRequest,
+)
 from app.models.status import EpicStatus
 
 
@@ -77,6 +82,27 @@ class EpicService:
     async def delete_epic(self, epic_id: int) -> None:
         """Delete an epic."""
         await self.client.delete(f"/epics/{epic_id}")
+
+    async def list_related_user_stories(self, epic_id: int) -> list[EpicRelatedUserStory]:
+        """List user stories linked to an epic."""
+        data = await self.client.get(f"/epics/{epic_id}/related_userstories")
+        return [EpicRelatedUserStory(**item) for item in data]
+
+    async def add_related_user_story(
+        self, epic_id: int, user_story_id: int
+    ) -> EpicRelatedUserStory:
+        """Link a user story to an epic."""
+        data = await self.client.post(
+            f"/epics/{epic_id}/related_userstories",
+            {"epic": epic_id, "user_story": user_story_id},
+        )
+        return EpicRelatedUserStory(**data)
+
+    async def remove_related_user_story(self, epic_id: int, user_story_id: int) -> None:
+        """Remove the link between a user story and an epic."""
+        await self.client.delete(
+            f"/epics/{epic_id}/related_userstories/{user_story_id}"
+        )
 
     async def get_epic_statuses(self, project_id: int) -> list[EpicStatus]:
         """Get available statuses for epics in a project."""
