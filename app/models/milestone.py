@@ -26,3 +26,21 @@ class Milestone(BaseModel):
 
     class Config:
         populate_by_name = True
+
+
+class CreateMilestoneRequest(BaseModel):
+    """Request model for creating a milestone (sprint)."""
+
+    project: int
+    name: str
+    estimated_start: str  # YYYY-MM-DD
+    estimated_finish: str  # YYYY-MM-DD
+
+
+class UpdateMilestoneRequest(BaseModel):
+    """Request model for updating a milestone (sprint)."""
+
+    name: Optional[str] = None
+    estimated_start: Optional[str] = None  # YYYY-MM-DD
+    estimated_finish: Optional[str] = None  # YYYY-MM-DD
+    closed: Optional[bool] = None

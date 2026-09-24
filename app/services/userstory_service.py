@@ -158,6 +158,25 @@ class UserStoryService:
         )
         return UserStory(**data)
 
+    async def patch_user_story(
+        self, user_story_id: int, data: dict
+    ) -> UserStory:
+        """
+        Update a user story with a raw field dict.
+
+        Unlike update_user_story this keeps explicit None values, which is
+        required to clear fields such as the milestone (sprint) assignment.
+
+        Args:
+            user_story_id: User story ID
+            data: Fields to patch, must include the current version
+
+        Returns:
+            Updated user story
+        """
+        response = await self.client.patch(f"/userstories/{user_story_id}", data)
+        return UserStory(**response)
+
     async def get_user_story_statuses(self, project_id: int) -> list[UserStoryStatus]:
         """
         Get available statuses for user stories in a project.

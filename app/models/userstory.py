@@ -46,6 +46,8 @@ class UserStory(BaseModel):
     total_points: Optional[float] = None
     project_extra_info: Optional[ProjectExtraInfo] = None
     milestone: Optional[int] = None
+    milestone_name: Optional[str] = None
+    milestone_slug: Optional[str] = None
     epics: Optional[list[EpicReference]] = None
     watchers: list[int] = Field(default_factory=list)
 
@@ -84,6 +86,7 @@ class CreateUserStoryRequest(BaseModel):
     description: Optional[str] = None
     status: Optional[int] = None
     tags: Optional[list[str]] = None
+    milestone: Optional[int] = None
 
 
 class UpdateUserStoryRequest(BaseModel):
@@ -97,4 +100,5 @@ class UpdateUserStoryRequest(BaseModel):
     tags: Optional[list[str]] = None
     points: Optional[Any] = None  # Can be string, float, or dict for role-based points
     due_date: Optional[str] = None  # YYYY-MM-DD format
+    milestone: Optional[int] = None
     comment: Optional[str] = None

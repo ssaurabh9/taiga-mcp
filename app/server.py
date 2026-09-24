@@ -15,6 +15,7 @@ from app.core.client import TaigaClient
 from app.core.exceptions import TaigaMCPError
 from app.models.comment import Comment
 from app.models.epic import CreateEpicRequest, UpdateEpicRequest
+from app.models.milestone import CreateMilestoneRequest, UpdateMilestoneRequest
 from app.models.issue import CreateIssueRequest, UpdateIssueRequest
 from app.models.task import CreateTaskRequest, UpdateTaskRequest
 from app.models.userstory import CreateUserStoryRequest, UpdateUserStoryRequest
@@ -86,6 +87,9 @@ This MCP server allows you to interact with Taiga project management platform us
 23. assignUserStoryToEpic - Assign a user story to an epic
 24. removeUserStoryFromEpic - Remove a user story from an epic
 25. listEpicUserStories - List the user stories assigned to an epic
+26. createMilestone - Create a new sprint (milestone) in a project
+27. updateMilestone - Update an existing sprint (milestone)
+28. deleteMilestone - Delete a sprint (milestone)
 
 **Configuration:**
 
@@ -183,6 +187,10 @@ async def list_tools() -> list[Tool]:
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Array of tags (optional)",
+                    },
+                    "sprint": {
+                        "type": "string",
+                        "description": "Sprint (milestone) name or ID to add the story to (optional)",
                     },
                 },
                 "required": ["projectIdentifier", "subject"],
@@ -286,6 +294,10 @@ async def list_tools() -> list[Tool]:
                     "dueDate": {
                         "type": "string",
                         "description": "Due date in YYYY-MM-DD format (optional)",
+                    },
+                    "sprint": {
+                        "type": "string",
+                        "description": "Sprint (milestone) name or ID to move the story to, or an empty string to remove it from its sprint (optional)",
                     },
                 },
                 "required": ["userStoryIdentifier"],
@@ -417,6 +429,89 @@ async def list_tools() -> list[Tool]:
                     },
                 },
                 "required": ["milestoneId"],
+            },
+        ),
+        Tool(
+            name="createMilestone",
+            description="Create a new sprint (milestone) in a project",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug",
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Sprint name",
+                    },
+                    "estimatedStart": {
+                        "type": "string",
+                        "description": "Sprint start date in YYYY-MM-DD format",
+                    },
+                    "estimatedFinish": {
+                        "type": "string",
+                        "description": "Sprint end date in YYYY-MM-DD format",
+                    },
+                },
+                "required": [
+                    "projectIdentifier",
+                    "name",
+                    "estimatedStart",
+                    "estimatedFinish",
+                ],
+            },
+        ),
+        Tool(
+            name="updateMilestone",
+            description="Update an existing sprint (milestone)",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "milestoneIdentifier": {
+                        "type": "string",
+                        "description": "Sprint ID, name or slug",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using a sprint name or slug)",
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Updated sprint name (optional)",
+                    },
+                    "estimatedStart": {
+                        "type": "string",
+                        "description": "Updated start date in YYYY-MM-DD format (optional)",
+                    },
+                    "estimatedFinish": {
+                        "type": "string",
+                        "description": "Updated end date in YYYY-MM-DD format (optional)",
+                    },
+                    "closed": {
+                        "type": "boolean",
+                        "description": "Whether the sprint is closed (optional)",
+                    },
+                },
+                "required": ["milestoneIdentifier"],
+            },
+        ),
+        Tool(
+            name="deleteMilestone",
+            description="Delete a sprint (milestone)",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "milestoneIdentifier": {
+                        "type": "string",
+                        "description": "Sprint ID, name or slug",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug (required if using a sprint name or slug)",
+                    },
+                },
+                "required": ["milestoneIdentifier"],
             },
         ),
         Tool(
@@ -1036,6 +1131,37 @@ async def resolve_issue_id(
     return int(issue_identifier)
 
 
+async def resolve_milestone_id(
+    milestone_service: MilestoneService,
+    project_service: ProjectService,
+    milestone_identifier: str,
+    project_identifier: Optional[str] = None,
+) -> int:
+    """Resolve a sprint (milestone) identifier, name or slug to its ID."""
+    milestone_identifier = str(milestone_identifier).strip()
+    if milestone_identifier.isdigit():
+        return int(milestone_identifier)
+
+    if not project_identifier:
+        raise ValueError(
+            "Project identifier is required when using a sprint name or slug"
+        )
+
+    project_id, _ = await resolve_project_id(project_service, project_identifier)
+    milestones = await milestone_service.list_milestones(project_id)
+    for milestone in milestones:
+        if milestone_identifier.lower() in (
+            milestone.name.lower(),
+            milestone.slug.lower(),
+        ):
+            return milestone.id
+
+    names = ", ".join([m.name for m in milestones]) or "none"
+    raise ValueError(
+        f"Sprint '{milestone_identifier}' not found in project. Available sprints: {names}"
+    )
+
+
 async def resolve_epic_id(
     epic_service: EpicService,
     project_service: ProjectService,
@@ -1152,12 +1278,23 @@ Private: {project.is_private}
                             status_id = status.id
                             break
 
+                # Resolve sprint (milestone) if provided
+                milestone_id = None
+                if arguments.get("sprint"):
+                    milestone_id = await resolve_milestone_id(
+                        milestone_service,
+                        project_service,
+                        arguments["sprint"],
+                        arguments["projectIdentifier"],
+                    )
+
                 request = CreateUserStoryRequest(
                     project=project_id,
                     subject=arguments["subject"],
                     description=arguments.get("description"),
                     status=status_id,
                     tags=arguments.get("tags"),
+                    milestone=milestone_id,
                 )
                 story = await userstory_service.create_user_story(request)
 
@@ -1169,6 +1306,7 @@ Private: {project.is_private}
 Subject: {story.subject}
 Reference: #{story.ref}
 Status: {story.status_extra_info.name if story.status_extra_info else 'Default status'}
+Sprint: {story.milestone_name or 'Backlog'}
 Project: {project_name}
 """,
                     )
@@ -1253,6 +1391,7 @@ Blocked: {('Yes - ' + story.blocked_note) if story.is_blocked and story.blocked_
 Tags: {', '.join(story.tags) if story.tags else 'None'}
 Epics: {', '.join([f"#{e.ref} {e.subject}" for e in story.epics]) if story.epics else 'None'}
 Due Date: {story.due_date or 'Not set'}
+Sprint: {story.milestone_name or 'Backlog'}
 Created: {story.created_date.strftime('%Y-%m-%d %H:%M:%S')}
 Modified: {story.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
 Project: {story.project_extra_info.name if story.project_extra_info else 'N/A'}
@@ -1307,6 +1446,20 @@ Project: {story.project_extra_info.name if story.project_extra_info else 'N/A'}
                 if "dueDate" in arguments:
                     update_data["due_date"] = arguments["dueDate"]
 
+                # Resolve sprint (milestone) if provided; an empty value removes
+                # the story from its sprint (back to the backlog)
+                milestone_given = "sprint" in arguments
+                if milestone_given:
+                    if arguments["sprint"]:
+                        update_data["milestone"] = await resolve_milestone_id(
+                            milestone_service,
+                            project_service,
+                            arguments["sprint"],
+                            arguments.get("projectIdentifier") or str(project_id),
+                        )
+                    else:
+                        update_data["milestone"] = None
+
                 # Resolve status if provided
                 if "status" in arguments and arguments["status"]:
                     statuses = await userstory_service.get_user_story_statuses(project_id)
@@ -1356,8 +1509,17 @@ Project: {story.project_extra_info.name if story.project_extra_info else 'N/A'}
                         ]
 
                 logger.debug(f"Update data being sent: {update_data}")
-                request = UpdateUserStoryRequest(**update_data)
-                story = await userstory_service.update_user_story(user_story_id, request)
+                if milestone_given:
+                    # patch_user_story keeps an explicit None so the story can be
+                    # removed from its sprint
+                    story = await userstory_service.patch_user_story(
+                        user_story_id, update_data
+                    )
+                else:
+                    request = UpdateUserStoryRequest(**update_data)
+                    story = await userstory_service.update_user_story(
+                        user_story_id, request
+                    )
 
                 points_display = "None"
                 if story.points:
@@ -1377,6 +1539,7 @@ Status: {story.status_extra_info.name if story.status_extra_info else 'Unknown'}
 Assigned to: {story.assigned_to_extra_info.full_name if story.assigned_to_extra_info else 'Unassigned'}
 Points: {points_display}
 Blocked: {('Yes - ' + story.blocked_note) if story.is_blocked and story.blocked_note else ('Yes' if story.is_blocked else 'No')}
+Sprint: {story.milestone_name or 'Backlog'}
 Project: {story.project_extra_info.name if story.project_extra_info else 'N/A'}
 """,
                     )
@@ -2374,6 +2537,92 @@ Project: {epic.project_extra_info.name if epic.project_extra_info else 'N/A'}
                     current_epic.id, include_deleted=include_deleted
                 )
                 return [TextContent(type="text", text=format_comments(comments))]
+
+            elif name == "createMilestone":
+                project_id, project_name = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                request = CreateMilestoneRequest(
+                    project=project_id,
+                    name=arguments["name"],
+                    estimated_start=arguments["estimatedStart"],
+                    estimated_finish=arguments["estimatedFinish"],
+                )
+                milestone = await milestone_service.create_milestone(request)
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Sprint created successfully!
+
+Name: {milestone.name}
+ID: {milestone.id}
+Slug: {milestone.slug}
+Start: {milestone.estimated_start or 'Not set'}
+End: {milestone.estimated_finish or 'Not set'}
+Project: {project_name}
+""",
+                    )
+                ]
+
+            elif name == "updateMilestone":
+                milestone_id = await resolve_milestone_id(
+                    milestone_service,
+                    project_service,
+                    arguments["milestoneIdentifier"],
+                    arguments.get("projectIdentifier"),
+                )
+                update_data = {}
+                if "name" in arguments:
+                    update_data["name"] = arguments["name"]
+                if "estimatedStart" in arguments:
+                    update_data["estimated_start"] = arguments["estimatedStart"]
+                if "estimatedFinish" in arguments:
+                    update_data["estimated_finish"] = arguments["estimatedFinish"]
+                if "closed" in arguments:
+                    update_data["closed"] = arguments["closed"]
+
+                if not update_data:
+                    return [
+                        TextContent(
+                            type="text",
+                            text="Error: No fields to update were provided.",
+                        )
+                    ]
+
+                request = UpdateMilestoneRequest(**update_data)
+                milestone = await milestone_service.update_milestone(
+                    milestone_id, request
+                )
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Sprint updated successfully!
+
+Name: {milestone.name}
+ID: {milestone.id}
+Slug: {milestone.slug}
+Closed: {milestone.closed}
+Start: {milestone.estimated_start or 'Not set'}
+End: {milestone.estimated_finish or 'Not set'}
+""",
+                    )
+                ]
+
+            elif name == "deleteMilestone":
+                milestone_id = await resolve_milestone_id(
+                    milestone_service,
+                    project_service,
+                    arguments["milestoneIdentifier"],
+                    arguments.get("projectIdentifier"),
+                )
+                milestone = await milestone_service.get_milestone(milestone_id)
+                await milestone_service.delete_milestone(milestone_id)
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"Sprint '{milestone.name}' (ID: {milestone.id}) deleted successfully.",
+                    )
+                ]
 
             elif name in ("assignUserStoryToEpic", "removeUserStoryFromEpic"):
                 epic_id = await resolve_epic_id(

@@ -1,7 +1,11 @@
 """Milestone (sprint) service for Taiga API operations."""
 
 from app.core.client import TaigaClient
-from app.models.milestone import Milestone
+from app.models.milestone import (
+    CreateMilestoneRequest,
+    Milestone,
+    UpdateMilestoneRequest,
+)
 
 
 class MilestoneService:
@@ -22,3 +26,25 @@ class MilestoneService:
         """Get milestone details."""
         data = await self.client.get(f"/milestones/{milestone_id}")
         return Milestone(**data)
+
+    async def create_milestone(self, request: CreateMilestoneRequest) -> Milestone:
+        """Create a new milestone (sprint)."""
+        data = await self.client.post(
+            "/milestones",
+            request.model_dump(exclude_none=True),
+        )
+        return Milestone(**data)
+
+    async def update_milestone(
+        self, milestone_id: int, request: UpdateMilestoneRequest
+    ) -> Milestone:
+        """Update an existing milestone (sprint)."""
+        data = await self.client.patch(
+            f"/milestones/{milestone_id}",
+            request.model_dump(exclude_none=True),
+        )
+        return Milestone(**data)
+
+    async def delete_milestone(self, milestone_id: int) -> None:
+        """Delete a milestone (sprint)."""
+        await self.client.delete(f"/milestones/{milestone_id}")
