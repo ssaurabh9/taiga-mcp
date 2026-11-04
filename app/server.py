@@ -90,6 +90,7 @@ This MCP server allows you to interact with Taiga project management platform us
 26. createMilestone - Create a new sprint (milestone) in a project
 27. updateMilestone - Update an existing sprint (milestone)
 28. deleteMilestone - Delete a sprint (milestone)
+29. getTask - Get detailed information about a specific task
 
 **Configuration:**
 
@@ -394,6 +395,24 @@ async def list_tools() -> list[Tool]:
                     "comment": {
                         "type": "string",
                         "description": "Comment to add to the task (optional)",
+                    },
+                },
+                "required": ["taskId", "projectIdentifier"],
+            },
+        ),
+        Tool(
+            name="getTask",
+            description="Get detailed information about a specific task",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "taskId": {
+                        "type": "string",
+                        "description": "Task ID or reference number (e.g., '123' or '#45')",
+                    },
+                    "projectIdentifier": {
+                        "type": "string",
+                        "description": "Project ID or slug",
                     },
                 },
                 "required": ["taskId", "projectIdentifier"],
@@ -1708,6 +1727,42 @@ Reference: #{task.ref}
 Status: {task.status_extra_info.name if task.status_extra_info else 'Unknown'}
 Assigned to: {task.assigned_to_extra_info.full_name if task.assigned_to_extra_info else 'Unassigned'}
 Tags: {', '.join(task.tags) if task.tags else 'None'}
+Project: {task.project_extra_info.name if task.project_extra_info else 'N/A'}
+User Story: #{task.user_story_extra_info.ref if task.user_story_extra_info else 'N/A'} - {task.user_story_extra_info.subject if task.user_story_extra_info else 'N/A'}
+""",
+                    )
+                ]
+
+            elif name == "getTask":
+                project_id, _ = await resolve_project_id(
+                    project_service, arguments["projectIdentifier"]
+                )
+                task_identifier = str(arguments["taskId"]).strip()
+                if task_identifier.startswith("#"):
+                    task = await task_service.get_task_by_ref(
+                        int(task_identifier[1:]), project_id
+                    )
+                else:
+                    task = await task_service.get_task(int(task_identifier))
+
+                return [
+                    TextContent(
+                        type="text",
+                        text=f"""Task Details:
+
+Subject: {task.subject}
+Reference: #{task.ref}
+ID: {task.id}
+Description: {task.description or 'No description'}
+Status: {task.status_extra_info.name if task.status_extra_info else 'Unknown'}
+Closed: {'Yes' if task.is_closed else 'No'}
+Assigned to: {task.assigned_to_extra_info.full_name if task.assigned_to_extra_info else 'Unassigned'}
+Owner: {task.owner_extra_info.full_name if task.owner_extra_info else 'Unknown'}
+Blocked: {'Yes' if task.is_blocked else 'No'}
+Tags: {', '.join(task.tags) if task.tags else 'None'}
+Created: {task.created_date.strftime('%Y-%m-%d %H:%M:%S')}
+Modified: {task.modified_date.strftime('%Y-%m-%d %H:%M:%S')}
+Finished: {task.finished_date.strftime('%Y-%m-%d %H:%M:%S') if task.finished_date else 'N/A'}
 Project: {task.project_extra_info.name if task.project_extra_info else 'N/A'}
 User Story: #{task.user_story_extra_info.ref if task.user_story_extra_info else 'N/A'} - {task.user_story_extra_info.subject if task.user_story_extra_info else 'N/A'}
 """,
