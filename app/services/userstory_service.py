@@ -3,6 +3,7 @@
 from typing import Optional
 
 from app.core.client import TaigaClient
+from app.models.comment import Comment
 from app.models.status import UserStoryStatus
 from app.models.userstory import (
     CreateUserStoryRequest,
@@ -19,19 +20,25 @@ class UserStoryService:
 
     async def list_user_stories(
         self,
-        project_id: int,
+        project_id: Optional[int] = None,
         page_size: int = 100,
         page: Optional[int] = None,
         fetch_all: bool = True,
+        assigned_users: Optional[int] = None,
+        watchers: Optional[int] = None,
+        is_closed: Optional[bool] = None,
     ) -> list[UserStory]:
         """
-        List user stories in a project with pagination support.
+        List user stories with pagination and filter support.
 
         Args:
-            project_id: Project ID
+            project_id: Project ID (optional, omit to list across all projects)
             page_size: Number of stories per page (1-100, default: 100)
             page: Specific page number to fetch (optional)
             fetch_all: Whether to fetch all stories across all pages (default: True)
+            assigned_users: Filter by assigned user ID
+            watchers: Filter by watcher user ID
+            is_closed: Filter by closed status
 
         Returns:
             List of user stories
@@ -40,11 +47,22 @@ class UserStoryService:
         if page_size < 1 or page_size > 100:
             raise ValueError("page_size must be between 1 and 100")
 
+        # Build base params with optional filters
+        base_params: dict = {}
+        if project_id is not None:
+            base_params["project"] = project_id
+        if assigned_users is not None:
+            base_params["assigned_users"] = assigned_users
+        if watchers is not None:
+            base_params["watchers"] = watchers
+        if is_closed is not None:
+            base_params["is_closed"] = str(is_closed).lower()
+
         # If requesting a specific page without fetch_all
         if page is not None and not fetch_all:
             data = await self.client.get(
                 "/userstories",
-                params={"project": project_id, "page_size": page_size, "page": page},
+                params={**base_params, "page_size": page_size, "page": page},
             )
             return [UserStory(**story) for story in data]
 
@@ -58,7 +76,7 @@ class UserStoryService:
                 data = await self.client.get(
                     "/userstories",
                     params={
-                        "project": project_id,
+                        **base_params,
                         "page_size": page_size,
                         "page": current_page,
                     },
@@ -81,7 +99,7 @@ class UserStoryService:
         # Default single page request
         data = await self.client.get(
             "/userstories",
-            params={"project": project_id, "page_size": page_size},
+            params={**base_params, "page_size": page_size},
         )
         return [UserStory(**story) for story in data]
 
@@ -96,6 +114,13 @@ class UserStoryService:
             User story details
         """
         data = await self.client.get(f"/userstories/{user_story_id}")
+        return UserStory(**data)
+
+    async def get_user_story_by_ref(self, ref: int, project_id: int) -> UserStory:
+        """Get user story by reference number and project ID."""
+        data = await self.client.get(
+            "/userstories/by_ref", params={"ref": ref, "project": project_id}
+        )
         return UserStory(**data)
 
     async def create_user_story(self, request: CreateUserStoryRequest) -> UserStory:
@@ -133,6 +158,25 @@ class UserStoryService:
         )
         return UserStory(**data)
 
+    async def patch_user_story(
+        self, user_story_id: int, data: dict
+    ) -> UserStory:
+        """
+        Update a user story with a raw field dict.
+
+        Unlike update_user_story this keeps explicit None values, which is
+        required to clear fields such as the milestone (sprint) assignment.
+
+        Args:
+            user_story_id: User story ID
+            data: Fields to patch, must include the current version
+
+        Returns:
+            Updated user story
+        """
+        response = await self.client.patch(f"/userstories/{user_story_id}", data)
+        return UserStory(**response)
+
     async def get_user_story_statuses(self, project_id: int) -> list[UserStoryStatus]:
         """
         Get available statuses for user stories in a project.
@@ -145,3 +189,17 @@ class UserStoryService:
         """
         data = await self.client.get("/userstory-statuses", params={"project": project_id})
         return [UserStoryStatus(**status) for status in data]
+
+    async def list_comments(
+        self, user_story_id: int, include_deleted: bool = False
+    ) -> list[Comment]:
+        """List comments on a user story (from its history)."""
+        data = await self.client.get(f"/history/userstory/{user_story_id}")
+        comments = [
+            Comment(**entry)
+            for entry in data
+            if entry.get("comment")
+        ]
+        if not include_deleted:
+            comments = [c for c in comments if not c.is_deleted]
+        return comments

@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.models.epic import EpicReference
 from app.models.project import ProjectExtraInfo
 from app.models.status import StatusExtraInfo
 from app.models.user import UserExtraInfo
@@ -31,7 +32,7 @@ class UserStory(BaseModel):
     status_extra_info: Optional[StatusExtraInfo] = None
     assigned_to: Optional[int] = None
     assigned_to_extra_info: Optional[UserExtraInfo] = None
-    owner: int
+    owner: Optional[int] = None
     owner_extra_info: Optional[UserExtraInfo] = None
     created_date: datetime
     modified_date: datetime
@@ -40,10 +41,14 @@ class UserStory(BaseModel):
     tags: list[str] = Field(default_factory=list)
     is_closed: bool = False
     is_blocked: bool = False
+    blocked_note: Optional[str] = None
     points: Optional[Any] = None  # Can be dict or string
     total_points: Optional[float] = None
     project_extra_info: Optional[ProjectExtraInfo] = None
     milestone: Optional[int] = None
+    milestone_name: Optional[str] = None
+    milestone_slug: Optional[str] = None
+    epics: Optional[list[EpicReference]] = None
     watchers: list[int] = Field(default_factory=list)
 
     @field_validator("tags", mode="before")
@@ -81,6 +86,7 @@ class CreateUserStoryRequest(BaseModel):
     description: Optional[str] = None
     status: Optional[int] = None
     tags: Optional[list[str]] = None
+    milestone: Optional[int] = None
 
 
 class UpdateUserStoryRequest(BaseModel):
@@ -94,3 +100,5 @@ class UpdateUserStoryRequest(BaseModel):
     tags: Optional[list[str]] = None
     points: Optional[Any] = None  # Can be string, float, or dict for role-based points
     due_date: Optional[str] = None  # YYYY-MM-DD format
+    milestone: Optional[int] = None
+    comment: Optional[str] = None

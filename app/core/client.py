@@ -33,6 +33,7 @@ class TaigaClient:
                 headers={
                     "Authorization": f"Bearer {token}",
                     "Content-Type": "application/json",
+                    "x-disable-pagination": "True",
                 },
                 timeout=30.0,
             )
